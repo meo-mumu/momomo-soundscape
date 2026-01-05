@@ -26,8 +26,13 @@ let rotationSmoothing = 0.05;
 let noiseTime = 0;
 
 // Auto-clics aléatoires
-let autoClickEnabled = true;
+let autoClickEnabled = false;
 let nextClickTime = 0;
+
+// Changement d'accord automatique
+let lastChordChangeTime = 0;
+let chordChangeBeatInterval = 32; // Changer d'accord tous les 32 temps
+let baseBPM = 60; // BPM de référence
 
 
 function setup() {
@@ -92,6 +97,21 @@ function draw() {
     mousePressed();
     // Programmer le prochain clic entre 3 et 8 secondes
     nextClickTime = millis() + random(3000, 8000);
+  }
+
+  // Changement d'accord automatique tous les 32 temps
+  if (isPlaying) {
+    const beatDuration = (60 / baseBPM) * 1000; // Durée d'un temps en ms
+    const chordChangeInterval = beatDuration * chordChangeBeatInterval;
+
+    if (millis() - lastChordChangeTime > chordChangeInterval) {
+      ensemble.changeChord();
+      lastChordChangeTime = millis();
+      console.log('Changement d\'accord, index:', ensemble.currentChordIndex);
+    }
+
+    // Mettre à jour les volumes des voix avec Perlin noise
+    ensemble.updateVoiceVolumes(noiseTime);
   }
 
   // Analyser les fréquences < 1000 Hz via FFT
@@ -226,7 +246,6 @@ function draw() {
   const params = [
     { name: 'pitch', min: 50, max: 500 },
     { name: 'decay', min: 0.05, max: 1.5 },
-    { name: 'noise', min: 0, max: 1 },
     { name: 'tone', min: 300, max: 5000 },
     { name: 'resonance', min: 1, max: 15 },
     { name: 'attack', min: 0.001, max: 0.08 }
@@ -294,7 +313,6 @@ function mouseMoved() {
   const params = [
     { name: 'pitch', min: 50, max: 500 },
     { name: 'decay', min: 0.05, max: 1.5 },
-    { name: 'noise', min: 0, max: 1 },
     { name: 'tone', min: 300, max: 5000 },
     { name: 'resonance', min: 1, max: 15 },
     { name: 'attack', min: 0.001, max: 0.08 }
@@ -361,8 +379,9 @@ function mousePressed() {
     isPlaying = false;
     console.log('Stopping Ensemble Oscillator and Percussions');
   } else {
-    ensemble.triggerAttack(432);
+    ensemble.triggerAttack(216); // Une octave plus bas (était 432)
     isPlaying = true;
+    lastChordChangeTime = millis(); // Initialiser le timer de changement d'accord
     // Démarrer toutes les percussions
     percussions.forEach((perc, i) => {
       scheduleNextPercussion(perc);

@@ -35,7 +35,7 @@ class OrganicPercussion {
     this.noiseGain = new Tone.Gain(0.3);
 
     // Sortie
-    this.output = new Tone.Gain(0.5);
+    this.output = new Tone.Gain(0.3);
 
     // Connecter
     this.osc.connect(this.oscEnv);

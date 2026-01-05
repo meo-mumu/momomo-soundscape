@@ -6,18 +6,31 @@ class EnsembleOscillator {
     this.spread = 0.1; // Detune spread
     this.baseFreq = 432;
 
-    // Accord à la Debussy : pentatonique avec extensions (9ème, 13ème)
+    // 5 accords à la Debussy : pentatonique avec extensions (9ème, 13ème)
     // Intervalles en demi-tons depuis la fondamentale
-    this.debussyChord = [
-      0,    // Fondamentale (A)
-      2,    // 9ème (B)
-      4,    // 3ème majeure (C#)
-      7,    // 5ème (E)
-      9,    // 6ème/13ème (F#)
-      11,   // 7ème majeure (G#)
-      12,   // Octave (A)
-      14    // 9ème haute (B)
+    this.debussyChords = [
+      // Accord 1: Amaj13
+      [0, 2, 4, 7, 9, 11, 12, 14],
+
+      // Accord 2: Dmaj9add13
+      [5, 7, 9, 12, 14, 16, 17, 19],
+
+      // Accord 3: Emaj9
+      [4, 6, 8, 11, 13, 16, 18, 20],
+
+      // Accord 4: Fmaj7#11add9
+      [8, 10, 12, 15, 17, 19, 20, 22],
+
+      // Accord 5: Cmaj9add6
+      [3, 5, 7, 10, 12, 14, 15, 17]
     ];
+
+    this.currentChordIndex = 0;
+    this.playedChords = [];
+    this.currentChord = this.debussyChords[0];
+
+    // Offsets Perlin noise pour chaque voix
+    this.voiceNoiseOffsets = [];
 
     // Créer les voix
     for (let i = 0; i < this.numVoices; i++) {
@@ -38,6 +51,7 @@ class EnsembleOscillator {
       voice.detune.value = detune;
 
       this.voices.push(voice);
+      this.voiceNoiseOffsets.push(i * 100); // Offset différent pour chaque voix
     }
 
     // Créer les meters pour chaque voix
@@ -59,7 +73,7 @@ class EnsembleOscillator {
       wet: 0.3
     });
 
-    this.output = new Tone.Gain(0.212); // Réduit de 3dB
+    this.output = new Tone.Gain(0.15); // Réduit de 6dB
 
     // Connecter les voix aux meters ET aux effets
     this.voices.forEach((voice, i) => {
@@ -88,14 +102,43 @@ class EnsembleOscillator {
   triggerAttack(freq) {
     this.baseFreq = freq;
     this.voices.forEach((voice, i) => {
-      // Calculer la fréquence pour chaque voix selon l'accord de Debussy
+      // Calculer la fréquence pour chaque voix selon l'accord actuel
       // Formule: freq * 2^(semitones/12)
-      const semitones = this.debussyChord[i];
+      const semitones = this.currentChord[i];
       const voiceFreq = freq * Math.pow(2, semitones / 12);
 
       // Légère variation de timing pour créer l'effet d'ensemble
       const delay = i * 0.01;
       voice.triggerAttack(voiceFreq, `+${delay}`);
+    });
+  }
+
+  // Changer l'accord (sélection aléatoire sans remise)
+  changeChord() {
+    // Si tous les accords ont été joués, réinitialiser
+    if (this.playedChords.length === this.debussyChords.length) {
+      this.playedChords = [];
+    }
+
+    // Trouver les accords non joués
+    const availableIndices = [];
+    for (let i = 0; i < this.debussyChords.length; i++) {
+      if (!this.playedChords.includes(i)) {
+        availableIndices.push(i);
+      }
+    }
+
+    // Choisir un accord aléatoire parmi les disponibles
+    const randomIndex = Math.floor(Math.random() * availableIndices.length);
+    this.currentChordIndex = availableIndices[randomIndex];
+    this.playedChords.push(this.currentChordIndex);
+    this.currentChord = this.debussyChords[this.currentChordIndex];
+
+    // Si l'ensemble joue, mettre à jour les fréquences
+    this.voices.forEach((voice, i) => {
+      const semitones = this.currentChord[i];
+      const voiceFreq = this.baseFreq * Math.pow(2, semitones / 12);
+      voice.frequency.rampTo(voiceFreq, 0.5); // Transition douce de 0.5s
     });
   }
 
@@ -124,6 +167,24 @@ class EnsembleOscillator {
 
   getVoiceLevels() {
     return this.meters.map(meter => meter.getValue());
+  }
+
+  // Mettre à jour le volume de chaque voix avec Perlin noise
+  updateVoiceVolumes(noiseTime) {
+    this.voices.forEach((voice, i) => {
+      // Utiliser le noise avec un offset différent pour chaque voix
+      const noiseValue = noise(this.voiceNoiseOffsets[i] + noiseTime);
+
+      // Mapper le noise (0-1) vers une plage de volume (0.5-1.0)
+      const volume = map(noiseValue, 0, 1, 0.5, 1.0);
+
+      // Appliquer le volume (en dB)
+      const volumeDb = 20 * Math.log10(volume);
+      voice.volume.rampTo(volumeDb, 0.05);
+
+      // Avancer l'offset
+      this.voiceNoiseOffsets[i] += 0.01;
+    });
   }
 
   // Setters pour les paramètres
