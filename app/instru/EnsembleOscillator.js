@@ -68,6 +68,16 @@ class EnsembleOscillator {
 
     this.distortion.connect(this.chorus);
     this.chorus.connect(this.output);
+
+    // Paramètres par défaut (alignés avec les plages de brain.js)
+    this.params = {
+      pitch: 432,      // 50-500 (démarre à 432Hz)
+      decay: 0.3,      // 0.05-1.5
+      noise: 0.3,      // 0-1
+      tone: 1000,      // 300-5000
+      resonance: 5,    // 1-15
+      attack: 0.01     // 0.001-0.08
+    };
   }
 
   connect(destination) {
@@ -114,5 +124,63 @@ class EnsembleOscillator {
 
   getVoiceLevels() {
     return this.meters.map(meter => meter.getValue());
+  }
+
+  // Setters pour les paramètres
+  setPitch(value) {
+    this.params.pitch = value;
+    this.baseFreq = value;
+    // Mettre à jour les fréquences en temps réel si l'ensemble joue
+    this.voices.forEach((voice, i) => {
+      const semitones = this.debussyChord[i];
+      const voiceFreq = value * Math.pow(2, semitones / 12);
+      voice.frequency.rampTo(voiceFreq, 0.01);
+    });
+  }
+
+  setDecay(value) {
+    this.params.decay = value;
+    this.voices.forEach(voice => {
+      voice.envelope.release = value;
+    });
+  }
+
+  setNoise(value) {
+    // value entre 0 et 1 - contrôle la distortion
+    this.params.noise = value;
+    this.distortion.wet.rampTo(value, 0.01);
+  }
+
+  setTone(value) {
+    // value entre 300-5000 - mapper vers spread 0-1
+    this.params.tone = value;
+    const normalizedSpread = (value - 300) / (5000 - 300);
+    this.setSpread(normalizedSpread);
+  }
+
+  setResonance(value) {
+    // value entre 1-15 - mapper vers chorus wet 0-1
+    this.params.resonance = value;
+    const normalizedWet = (value - 1) / (15 - 1);
+    this.chorus.wet.rampTo(normalizedWet, 0.01);
+  }
+
+  setAttack(value) {
+    this.params.attack = value;
+    this.voices.forEach(voice => {
+      voice.envelope.attack = value;
+    });
+  }
+
+  // Setter général
+  set(param, value) {
+    switch(param) {
+      case 'pitch': this.setPitch(value); break;
+      case 'decay': this.setDecay(value); break;
+      case 'noise': this.setNoise(value); break;
+      case 'tone': this.setTone(value); break;
+      case 'resonance': this.setResonance(value); break;
+      case 'attack': this.setAttack(value); break;
+    }
   }
 }

@@ -4,6 +4,7 @@ let filter = null;
 let phaser = null;
 let reverb = null;
 let meter = null;
+let fft = null;
 let isPlaying = false;
 
 // Variables pour l'interpolation des paramètres
@@ -20,6 +21,13 @@ let rotationAngle = 0;
 let targetRotationSpeed = 0;
 let currentRotationSpeed = 0;
 let rotationSmoothing = 0.05;
+
+// Variable pour l'animation du noise
+let noiseTime = 0;
+
+// Auto-clics aléatoires
+let autoClickEnabled = true;
+let nextClickTime = 0;
 
 
 function setup() {
@@ -64,6 +72,11 @@ function setup() {
   // Créer un meter pour mesurer l'amplitude
   meter = new Tone.Meter();
   reverb.connect(meter);
+
+  // Créer un FFT pour analyser les fréquences jusqu'à 1000 Hz
+  fft = new Tone.FFT(1024);
+  reverb.connect(fft);
+
   reverb.toDestination();
 
   let canvas = createCanvas(windowWidth, windowHeight);
@@ -73,6 +86,100 @@ function setup() {
 
 function draw() {
   background(244, 243, 241);
+
+  // Auto-clics aléatoires
+  if (autoClickEnabled && millis() > nextClickTime) {
+    mousePressed();
+    // Programmer le prochain clic entre 3 et 8 secondes
+    nextClickTime = millis() + random(3000, 8000);
+  }
+
+  // Analyser les fréquences < 1000 Hz via FFT
+  let freqLevel = 0;
+  if (fft) {
+    const values = fft.getValue();
+    // Pour un FFT 1024, on a 512 bins jusqu'à Nyquist (22050 Hz)
+    // Chaque bin ≈ 43 Hz, donc pour 1000 Hz on prend ~23 bins
+    const freq1000Range = Math.floor(512 * (1000 / 22050));
+    let freqSum = 0;
+    for (let i = 0; i < freq1000Range; i++) {
+      freqSum += values[i];
+    }
+    freqLevel = (freqSum / freq1000Range + 100) / 100; // Normaliser approximativement 0-1
+    freqLevel = constrain(freqLevel, 0, 1);
+  }
+
+  // Dessiner la matrice de 10000 points (100x100)
+  const cols = 100;
+  const rows = 100;
+  const spacingX = width / (cols + 1);
+  const spacingY = height / (rows + 1);
+  const pointDiameter = 5;
+
+  // Couleur de base (aubergine-bleu pastel)
+  const baseR = (60 + 150) / 2;  // 105
+  const baseG = (40 + 180) / 2;  // 110
+  const baseB = (80 + 200) / 2;  // 140
+
+  // Couleur bleu foncé
+  const electricR = 20;
+  const electricG = 60;
+  const electricB = 160;
+
+  // Interpoler entre les couleurs selon le niveau de reverb
+  const pointR = lerp(baseR, electricR, currentReverbWet);
+  const pointG = lerp(baseG, electricG, currentReverbWet);
+  const pointB = lerp(baseB, electricB, currentReverbWet);
+
+  // Créer un tableau de tous les points avec leurs distances à la souris
+  const points = [];
+  for (let i = 0; i < cols; i++) {
+    for (let j = 0; j < rows; j++) {
+      const x = (i + 1) * spacingX;
+      const y = (j + 1) * spacingY;
+      const distance = dist(x, y, mouseX, mouseY);
+      points.push({ x, y, distance });
+    }
+  }
+
+  // Trier par distance
+  points.sort((a, b) => a.distance - b.distance);
+
+  // Définir le rayon d'influence autour de la souris
+  const maxInfluenceRadius = 400;
+
+  // Incrémenter le temps du noise pour l'animation
+  noiseTime += 0.02;
+
+  // Dessiner les points
+  noStroke();
+
+  for (const point of points) {
+    let diameter = pointDiameter;
+
+    // Calculer l'influence basée sur la distance (plus proche = plus fort)
+    if (point.distance < maxInfluenceRadius) {
+      // Normaliser la distance (1 au centre, 0 au bord du rayon)
+      const influence = 1 - (point.distance / maxInfluenceRadius);
+
+      // Appliquer l'effet de taille avec gradient selon la distance
+      diameter = pointDiameter + freqLevel * influence * 60; // Jusqu'à 65px au centre
+    }
+
+    // Calculer l'alpha via Perlin noise en 3D (x, y, temps)
+    const noiseScale = 0.003; // Échelle du noise spatial
+    const noiseValue = noise(
+      point.x * noiseScale,
+      point.y * noiseScale,
+      noiseTime
+    );
+
+    // Mapper le noise (0-1) vers une plage d'alpha (10-255 pour contraste maximal)
+    const alpha = map(noiseValue, 0, 1, 10, 255);
+
+    fill(pointR, pointG, pointB, alpha);
+    circle(point.x, point.y, diameter);
+  }
 
   // Interpolation continue des paramètres audio
   currentFilterFreq = lerp(currentFilterFreq, targetFilterFreq, smoothing);
@@ -126,11 +233,9 @@ function draw() {
   ];
   const angleStep = TWO_PI / params.length;
 
-  // Dessiner les barres d'intensité
+  // Dessiner les barres d'intensité pour tous les paramètres
   if (percussions.length > 0) {
     const perc = percussions[0]; // Prendre la première percussion comme référence
-    stroke(120, 120, 120); // Gris
-    strokeWeight(3);
 
     params.forEach((param, i) => {
       const angle = i * angleStep - HALF_PI;
@@ -143,6 +248,10 @@ function draw() {
       const x2 = centerX + cos(angle) * barLength;
       const y2 = centerY + sin(angle) * barLength;
 
+      // Couleur en fonction de l'intensité
+      const intensity = map(normalizedValue, 0, 1, 80, 180);
+      stroke(intensity, intensity, intensity);
+      strokeWeight(3);
       line(x1, y1, x2, y2);
     });
   }
@@ -191,31 +300,50 @@ function mouseMoved() {
     { name: 'attack', min: 0.001, max: 0.08 }
   ];
 
-  // Trouver le paramètre le plus proche de l'angle
   const angleStep = TWO_PI / params.length;
   const normalizedAngle = (angle + TWO_PI) % TWO_PI;
-  const paramIndex = Math.floor(normalizedAngle / angleStep);
-  const param = params[paramIndex];
 
-  // Calculer la valeur en fonction de l'intensité
-  const value = map(intensity, 0, 1, param.min, param.max);
+  // Calculer l'influence pour CHAQUE paramètre en fonction de la position angulaire
+  params.forEach((param, i) => {
+    const paramAngle = i * angleStep;
 
-  // Appliquer à toutes les percussions
-  percussions.forEach(perc => {
-    perc.set(param.name, value);
+    // Calculer la différence angulaire (la plus courte distance)
+    let angleDiff = Math.abs(normalizedAngle - paramAngle);
+    if (angleDiff > PI) {
+      angleDiff = TWO_PI - angleDiff;
+    }
+
+    // Influence maximale si aligné avec le paramètre, minimale si à l'opposé
+    // Utiliser une fonction cosinus pour une transition douce
+    const influence = (Math.cos(angleDiff * 2) + 1) / 2; // 0 à 1
+
+    // Calculer la valeur : au centre = min, vers l'extérieur dans la direction = max
+    const value = map(intensity * influence, 0, 1, param.min, param.max);
+
+    // Appliquer à toutes les percussions
+    percussions.forEach(perc => {
+      perc.set(param.name, value);
+    });
+
+    // Appliquer à l'ensemble oscillator (sauf pitch)
+    if (param.name !== 'pitch') {
+      ensemble.set(param.name, value);
+    }
   });
 
-  // Contrôle du phaser et reverb depuis l'axe X (horizontal)
+  // Contrôle de la reverb et phaser depuis l'axe X (horizontal)
   const centerXPos = width / 2;
+  const distanceFromCenter = Math.abs(mouseX - centerXPos);
+  const maxDistance = width / 2;
 
-  if (mouseX > centerXPos) {
-    // Droite : reverb de 0 à 1
-    targetReverbWet = map(mouseX, centerXPos, width, 0, 1);
-    targetPhaserWet = 0; // Pas de phaser
-  } else {
-    // Gauche : phaser de 0 à 1
+  // Reverb augmente avec la distance du centre (0 au centre, 1 sur les bords)
+  targetReverbWet = map(distanceFromCenter, 0, maxDistance, 0, 1);
+
+  // Phaser : au centre = 0, vers la gauche = augmente jusqu'à 1
+  if (mouseX < centerXPos) {
     targetPhaserWet = map(mouseX, centerXPos, 0, 0, 1);
-    targetReverbWet = 0; // Pas de reverb
+  } else {
+    targetPhaserWet = 0;
   }
 }
 
