@@ -31,7 +31,7 @@ let nextClickTime = 0;
 
 // Changement d'accord automatique
 let lastChordChangeTime = 0;
-let chordChangeBeatInterval = 32; // Changer d'accord tous les 32 temps
+let chordChangeBeatInterval = 4; // Changer d'accord tous les 32 temps
 let baseBPM = 60; // BPM de référence
 
 
@@ -43,6 +43,7 @@ function setup() {
     rolloff: -24,
     Q: 0
   });
+
   phaser = new Tone.Phaser({
     frequency: 0.5,
     octaves: 3,
@@ -102,7 +103,7 @@ function draw() {
   // Changement d'accord automatique tous les 32 temps
   if (isPlaying) {
     const beatDuration = (60 / baseBPM) * 1000; // Durée d'un temps en ms
-    const chordChangeInterval = beatDuration * chordChangeBeatInterval;
+    const chordChangeInterval = beatDuration * chordChangeBeatInterval / Math.random(0.8, 1.2); // Ajouter une légère variation
 
     if (millis() - lastChordChangeTime > chordChangeInterval) {
       ensemble.changeChord();
@@ -206,10 +207,15 @@ function draw() {
   currentReverbWet = lerp(currentReverbWet, targetReverbWet, smoothing);
   currentPhaserWet = lerp(currentPhaserWet, targetPhaserWet, smoothing);
 
+
   // Appliquer les valeurs interpolées aux effets
   filter.frequency.value = currentFilterFreq;
   reverb.wet.value = currentReverbWet;
   phaser.wet.value = currentPhaserWet;
+
+
+  phaser.baseFrequency.value = (mouseX / mouseY) * 15; // Valeur initiale
+  phaser.frequency = (mouseX / mouseY) * 5; // Valeur initiale
 
   // Dessiner le cercle vert pastel au centre
   const centerX = width / 2;
@@ -379,7 +385,7 @@ function mousePressed() {
     isPlaying = false;
     console.log('Stopping Ensemble Oscillator and Percussions');
   } else {
-    ensemble.triggerAttack(216); // Une octave plus bas (était 432)
+    ensemble.triggerAttack(432);
     isPlaying = true;
     lastChordChangeTime = millis(); // Initialiser le timer de changement d'accord
     // Démarrer toutes les percussions
